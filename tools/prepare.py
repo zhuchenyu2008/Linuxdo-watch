@@ -21,6 +21,15 @@ def replace(file, before, after):
     file.write_text(text.replace(before, after), encoding="utf-8", newline="\n")
 
 
+def replace_span(file, start, end, replacement):
+    text = file.read_text(encoding="utf-8")
+    if text.count(start) != 1:
+        raise ValueError(f"Expected exactly one {start!r} in {file}")
+    begin = text.index(start)
+    finish = text.index(end, begin)
+    replace(file, text[begin:finish], replacement)
+
+
 def stage():
     UP.parent.mkdir(exist_ok=True)
     if not UP.exists():
@@ -53,11 +62,37 @@ def stage():
     if shared.exists():
         shutil.copyfile(shared, out / shared.name)
 
-    shutil.copyfile(ROOT / "watch/WatchShell.kt", SRC / "WatchShell.kt")
+    for source in (ROOT / "watch").glob("Watch*.kt"):
+        shutil.copyfile(source, SRC / source.name)
     main = SRC / "MainActivity.kt"
-    replace(main, "        setContent {\n", "        setContent {\n            WatchShell {\n")
-    replace(main, "        }\n\n        // Explicit debug-only, app-private import.",
-            "            }\n        }\n\n        // Explicit debug-only, app-private import.")
+    # Retain LinDo's platform/session bootstrap and replace only its phone UI.
+    replace_span(main, "        setContent {\n", "        // Explicit debug-only, app-private import.",
+                 "        setContent { WatchShell() }\n\n")
+    # Keep the original WebView, cookies, origin checks, JS dialogs and completion callbacks.
+    replace_span(main, "    VerificationModalScaffold(\n        purpose = purpose,",
+                 "        topBarAction = if (login && imeVisible)", """    WatchWebScaffold(
+        host = host,
+        loading = isLoading,
+        error = pageError,
+        reloadEnabled = !noChallengePrompted && !settlingToComplete,
+        onReload = effectiveErrorPrimaryAction ?: { triggerReload() },
+        onDismiss = ::closePage,
+""")
+    replace(main, "hostContainer.fitLoginPage = login && fitLoginPage",
+            "hostContainer.fitLoginPage = verifying || (login && !fitLoginPage)")
+    # Scale the browser's real layout and touch coordinates together, preserving a
+    # scrollable mobile viewport instead of squeezing a tall phone into a circle.
+    web = SRC / "AndroidWebViewSafety.kt"
+    replace_span(web, "        // 360 x 713 dp phones", "        val scale = minOf(1f, measuredWidth", """
+        val width = maxOf(measuredWidth, kotlin.math.ceil(360f * density).toInt())
+        val height = kotlin.math.ceil(measuredHeight.toDouble() * width / measuredWidth).toInt()
+""")
+    replace(main, 'if (fitLoginPage) "还原大小" else "适应屏幕"',
+            'if (fitLoginPage) "适应屏幕" else "放大登录页"')
+    # LinDo QR grants may contain slashes. The OTP is exactly one URL segment.
+    network = APP / "composeApp/src/commonMain/kotlin/do_/linux/lindo/core/network/LinDoNetworkStack.kt"
+    replace(network, 'url = "https://linux.do/session/otp/${otp.trim()}"',
+            'url = "https://linux.do/session/otp/${encodeUrlSegment(otp)}"')
     gateway = SRC / "ech/EchGatewayManager.kt"
     # The X3 can have a Bluetooth default network even with Wi-Fi available.
     # A missing physical handle must fail closed for the direct route.

@@ -10,6 +10,8 @@ RECORD = (Path(__file__).resolve().parents[1] / "docs/verification.md").read_tex
 class ReadVerification(unittest.TestCase):
     def test_device_record(self):
         self.assertTrue(verify_read(RECORD))
+        self.assertTrue(verify_read(
+            (Path(__file__).resolve().parents[1] / "docs/round-ui.md").read_text("utf-8")))
 
     def test_fail_closed(self):
         for before, after in [

@@ -71,6 +71,7 @@ def main():
         stage()
         gradle = LAB / "gradle-8.13/bin/gradle.bat"
         run(gradle if gradle.exists() else "gradle.bat", "--console=plain", "--max-workers=6",
+            "-PlindoVersionCode=232", "-PlindoVersionName=1.1.76-watch.2",
             ":composeApp:assembleRelease", cwd=APP)
     verify(APP / "composeApp/build/outputs/apk/release/composeApp-release.apk")
 
