@@ -1,0 +1,12 @@
+.lab/
+build/
+**/target/
+*.apk
+*.idsig
+*.so
+*.keystore
+*.jks
+*.log
+__pycache__/
+.idea/
+local.properties
