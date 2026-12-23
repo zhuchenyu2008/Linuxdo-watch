@@ -1,6 +1,6 @@
 # Linux.do 腕读
 
-面向国行 OPPO Watch X3（OWW261）的 LinDo Android 移植。基于 [LinDo v1.1.76](https://github.com/lucaslus/LinDo/tree/7843543339b8be9c06046e0a9d30aebd9d63554e)，在手表本机运行 Android 客户端和 32 位 Rust 网络库。采用论坛的 Discourse 接口。没有中转服务、手机配套程序或订阅源。
+面向国行 OPPO Watch X3（OWW261）的 LinDo Android 移植。基于 [LinDo v1.1.76](https://github.com/lucaslus/LinDo/tree/7843543339b8be9c06046e0a9d30aebd9d63554e)，在手表本机运行 Android 客户端和 32 位 Rust 网络库。手表通过 Discourse 接口直接读帖和互动。可选的 Android 手机应用「腕读配对」用于扫码登录。
 
 ## 在 X3 上使用
 
@@ -22,17 +22,21 @@
 
 ## 首次登录
 
-这台 X3 的系统 WebView 83 打开 Linux.do 网页会收到不支持旧浏览器的提示。推荐使用 LinDo 跨设备登录。
+手表显示二维码，手机扫描并授权。全程无需手动传图或复制口令。请使用「腕读配对」扫码，系统相机和原版 LinDo 不识别这种配对码。
 
-1. 在另一台已登录 LinDo 的设备打开「我的 → 登录二维码」，生成自己的登录码。
-2. 在手表点左上角菜单 → 登录。将登录码原图传到手表后点「导入登录码图片」，或在手表上粘贴 LinDo 一次性口令。支持系统选图和输入法粘贴。
-3. 核对显示的账号，再点「确认登录」。如遇站点验证，在手表上完成验证后重新登录。登录成功后再手动点一次原来的操作，应用不会自动补发。
+1. 在 Android 11 或更高版本的 ARM64 手机上安装 `LinuxDoPair-arm64.apk`。它与原版 LinDo 可以共存，登录状态独立。首次打开「腕读配对」点「在应用内登录」。也可以用手机浏览器授权，回跳时选择「腕读配对」。
+2. 手机和手表连接同一 Wi-Fi。在手表打开「Linux.do 腕读」→ 左上角菜单 → 登录。二维码有效期为 120 秒，保持此页打开。
+3. 手机点「扫描手表二维码」，允许相机权限，对准自己的手表。核对两边显示的六位码，一致时点「核对一致，授权手表」。
+4. 手表收到授权后，在 60 秒内核对用户名，点「登录此账号」。如果账号不对，点「取消」。登录成功后手表可独立使用，之前点过的点赞、发帖等操作需要重新确认。
 
-登录码相当于临时凭据，请勿发到聊天、公开相册或代码仓库，用后清除自己保存的图片和剪贴板内容。应用不保存选中的图片或口令。站点会话沿用 LinDo 的本机存储。首次登录借助另一台已登录设备，日常读帖和互动不经手机转发。登录后的在线操作仍需账号实测。
+请勿转发配对码或扫描别人发来的图片。配对要求两台设备位于同一 IPv4 私网子网且允许互访。若使用访客网络，请切到允许互访的家庭 Wi-Fi。过期或离开页面后请重新生成。如遇论坛验证，先在相应设备上完成站点验证再试。
+
+这台 X3 的系统 WebView 83 访问原站时会提示浏览器过旧。备用入口「其他方式」保留了导入 LinDo 登录码图片、粘贴口令和网页登录。手机实机扫码与真实账号登录的验证范围见[配对测试记录](docs/pairing.md)。
 
 ## 代码与构建
 
 - [watch/WatchShell.kt](watch/WatchShell.kt) 实现圆屏导航，调用 LinDo 的 LinuxDoRepository 读取列表、话题和楼层，沿用原客户端的账号和验证逻辑。
+- [phone/PhoneShell.kt](phone/PhoneShell.kt) 处理手机登录、扫码和确认。[watch/WatchPairProtocol.kt](watch/WatchPairProtocol.kt) 实现双方共用的单次配对协议。
 - [native-ech](native-ech) 保留上游网络代码和 Cargo.lock。直接模式在选中的 TLS 连接接受 ECH 之后才发送论坛请求。Android 网关绑定物理网络，无有效句柄时终止该路径。
 - [tools/prepare.py](tools/prepare.py) 从固定的上游提交生成隔离构建目录，应用手表配置和入口改动。不会改写上游仓库。
 - [tools/verify_watch.py](tools/verify_watch.py) 只选择型号 OWW261，不会自动选择其他已连接的设备。
@@ -41,11 +45,12 @@
 
 ```powershell
 python tools/build.py --native
+python tools/build.py --phone
 python -m unittest discover -s tools -p 'test_*.py' -v
 python tools/verify_watch.py --install --read
 ```
 
-仅修改界面时运行 `python tools/build.py`。成品为 `build/LinuxDoWatch-armv7.apk`。脚本按 ARMv7、签名、打包库一致性及上游 DEX 检查器校验。最后一条命令会安装、唤醒屏幕并运行测试，只在接入目标手表后使用。该测试要求游客模式，会打开一篇有回复的公开帖子。已登录时请使用 `--launch` 代替 `--read`。应用不需要电脑持续连接。
+手表包为 `build/LinuxDoWatch-armv7.apk`。已有 32 位网络库时可用 `python tools/build.py` 重编。手机包为 `build/LinuxDoPair-arm64.apk`，使用上游 ARM64 网络库，可独立构建。脚本检查两端的 ABI、签名、打包库一致性和 DEX。最后一条命令会安装手表包、唤醒屏幕并运行测试，只在接入目标手表后使用。该测试要求游客模式，会打开一篇有回复的公开帖子。已登录时请使用 `--launch` 代替 `--read`。应用不需要电脑持续连接。
 
 ## 诊断
 

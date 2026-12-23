@@ -69,7 +69,8 @@ internal fun LazyListScope.panels(s: WatchState, screen: Panel) {
             item { PairButtons("已发送", "已归档", { choose(Channel.SENT) }, { choose(Channel.ARCHIVE) }) }
             action("退出登录", Icons.LogOut) { s.push(Panel.LOGOUT) }
         }
-        Panel.LOGIN -> item { WatchLogin(s) }
+        Panel.LOGIN -> Unit // The QR uses an entire inscribed square.
+        Panel.OTHER_LOGIN -> item { WatchLogin(s) }
         Panel.LOGOUT -> {
             title("退出 @${s.owner}？")
             item { Label("退出后，本机当前账号和未发送的临时草稿会被清除。") }

@@ -7,8 +7,6 @@ import do_.linux.lindo.core.network.LinuxDoRepository as Repo
 import do_.linux.lindo.core.network.UserApiKeyAuthManager as Auth
 import org.jsoup.Jsoup
 
-internal class WatchFailure(message: String) : Exception(message)
-
 internal fun Throwable.watchMessage(): String = when (this) {
     is PostSubmissionUnconfirmed -> "未确认是否送达。请先刷新主题或查看待审核，避免重复发送。"
     is ApiReadException -> when (kind) {

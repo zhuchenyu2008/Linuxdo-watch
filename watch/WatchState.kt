@@ -14,7 +14,7 @@ import kotlinx.coroutines.*
 internal const val LOGIN = "https://linux.do/login"
 internal const val VERIFY = "https://linux.do/challenge#lindo-verify"
 internal enum class Panel {
-    READER, MENU, ACCOUNT, LOGIN, LOGOUT, SEARCH, CATEGORY, TOPIC, POST, JUMP, ALERTS, PROFILE,
+    READER, MENU, ACCOUNT, LOGIN, OTHER_LOGIN, LOGOUT, SEARCH, CATEGORY, TOPIC, POST, JUMP, ALERTS, PROFILE,
     COMPOSE, PREVIEW, BOARD_PICKER, MARK_READ, LINK, REACTIONS, DISCARD, OPTIONS, PEOPLE, FOLLOW
 }
 
@@ -153,7 +153,7 @@ internal class WatchState(
     // Accept only an explicit, locally confirmed LinDo grant. Never read an
     // authorization URI from an Intent or display the grant in a diagnostic.
     fun signIn(token: String) {
-        if (busy || authenticating || panel != Panel.LOGIN) return
+        if (busy || authenticating || panel !in setOf(Panel.LOGIN, Panel.OTHER_LOGIN)) return
         val parsed = QrLoginManager.parsePayload(token) as? QrParseResult.Valid
         if (parsed == null) { error = "口令已过期或无效，请重新生成"; return }
         if (Auth.isAuthorized() || loggedIn) { error = "已有登录会话，请先在账号页确认"; return }
