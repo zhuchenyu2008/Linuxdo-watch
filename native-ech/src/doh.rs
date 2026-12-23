@@ -90,6 +90,7 @@ const DOH_UPSTREAMS: &[DohUpstream] = &[
 
 #[derive(Debug, Clone, Default)]
 pub struct ParsedDnsResponse {
+    provider: &'static str,
     pub ipv4: Vec<Ipv4Addr>,
     pub ech_configs: Vec<Vec<u8>>,
     pub ipv4_hints: Vec<Ipv4Addr>,
@@ -133,6 +134,8 @@ impl BootstrapFailure {
 }
 
 pub struct DohResolver {
+    // Watch diagnostics record resolver names, never client or edge addresses.
+    pub(crate) bootstrap_provider: Mutex<Option<(&'static str, &'static str, usize)>>,
     tls_connector: Arc<SslConnector>,
     bootstrap_flight: tokio::sync::Mutex<Option<BootstrapFailure>>,
     host_flights: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -190,6 +193,7 @@ impl DohResolver {
             .map_err(|e| format!("doh set verify store: {e}"))?;
         let _ = builder.set_alpn_protos(b"\x08http/1.1");
         Ok(Arc::new(Self {
+            bootstrap_provider: Mutex::new(None),
             tls_connector: Arc::new(builder.build()),
             bootstrap_flight: tokio::sync::Mutex::new(None),
             host_flights: Mutex::new(HashMap::new()),
@@ -326,9 +330,9 @@ impl DohResolver {
         if net_bind::network_gen() != cur_gen {
             return Err("network changed during DoH bootstrap".into());
         }
-        let https = match https_res {
-            Ok(response) => response,
-            Err(_) => self.query_first("linux.do", DnsGoal::Ech).await?,
+        let (ech_name, https) = match https_res {
+            Ok(response) => ("cloudflare-ech.com", response),
+            Err(_) => ("linux.do", self.query_first("linux.do", DnsGoal::Ech).await?),
         };
         if net_bind::network_gen() != cur_gen {
             return Err("network changed during fallback DoH lookup".into());
@@ -388,6 +392,10 @@ impl DohResolver {
             return Err("network changed during DoH bootstrap".into());
         }
         *self.last_sticky_ip.lock() = Some((cur_gen, sticky_ip));
+        *self.bootstrap_provider.lock() = Some((
+            https.provider, ech_name,
+            a_res.as_ref().map(|a| a.ipv4.iter().filter(|ip| is_cloudflare_for_linux_do(**ip)).count()).unwrap_or(0),
+        ));
         *guard = Some(EchBootstrap {
             ech_config_list: ech_list.clone(),
             sticky_ip,
@@ -957,6 +965,7 @@ impl DohResolver {
                 match res {
                     Ok(mut parsed) => {
                         if self.usable_response(goal, &mut parsed) {
+                            parsed.provider = upstream.sni;
                             set.abort_all();
                             return Ok(parsed);
                         }

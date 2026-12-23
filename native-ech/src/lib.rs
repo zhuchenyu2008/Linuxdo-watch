@@ -5,6 +5,7 @@ pub mod proxy;
 #[cfg(any(target_os = "android", test))]
 mod session_evidence;
 pub mod tls_upstream;
+mod watch;
 
 use std::sync::{Arc, OnceLock};
 
@@ -78,6 +79,7 @@ struct GeneratedCaPayload {
 #[derive(Serialize)]
 struct GatewayStatusPayload {
     active: bool,
+    watch: watch::Snapshot,
     #[serde(rename = "listenPort")]
     listen_port: u16,
     #[serde(rename = "routeMode")]
@@ -142,7 +144,7 @@ pub fn start_gateway_with_mode(
     let rt = runtime()?;
     let ca = CaAuthority::from_pem(cert_pem, key_pem)?;
     let doh = DohResolver::new()?;
-    let upstream = UpstreamPool::new(Arc::clone(&doh))?;
+    let upstream = UpstreamPool::with_policy(Arc::clone(&doh), cfg!(target_os = "android"))?;
 
     let mut guard = gateway_lock().lock();
     let server = GatewayServer::start_on_runtime(
@@ -468,6 +470,7 @@ pub fn get_status_json() -> String {
         };
         GatewayStatusPayload {
             active: true,
+            watch: watch::snapshot(&doh),
             #[cfg(any(windows, test))]
             forum_proxy_stage: proxy::recent_forum_proxy_stage(),
             listen_port,
@@ -485,6 +488,7 @@ pub fn get_status_json() -> String {
     } else {
         GatewayStatusPayload {
             active: false,
+            watch: watch::Snapshot::default(),
             #[cfg(any(windows, test))]
             forum_proxy_stage: None,
             listen_port: 0,
@@ -2523,6 +2527,38 @@ mod tests {
             }
         });
         addr
+    }
+
+    #[tokio::test]
+    async fn watch_requires_ech_on_the_selected_stream_and_reuses_h2() {
+        use http_body_util::BodyExt;
+        let _serial = global_test_lock().lock().await;
+        net_bind::update_network(0, false);
+        let (acceptor, pem) = build_test_ech_upstream_acceptor();
+        let addr = spawn_test_ech_upstream(acceptor, 0, 0, b"topic").await;
+        let ca_cert = boring2::x509::X509::from_pem(pem.as_bytes()).unwrap();
+        for expect_success in [false, true] {
+            let target = tls_upstream::TestTargetOverride {
+                addr,
+                ech_config_list: if expect_success { test_ech_material().2 } else { vec![] },
+                ca_cert: ca_cert.clone(),
+            };
+            let mut pool = UpstreamPool::new_with_test_override(DohResolver::new().unwrap(), target)
+                .unwrap();
+            Arc::get_mut(&mut pool).unwrap().require_ech_for_test();
+            for path in ["/latest.json", "/t/42.json"] {
+                let result = pool.watch_get(path).await;
+                if expect_success {
+                    let body = result.unwrap().into_body().collect().await.unwrap().to_bytes();
+                    assert_eq!(&body[..], b"topic");
+                    assert_eq!(pool.accepted_connections(), 1);
+                } else {
+                    assert!(result.unwrap_err().contains("ECH not accepted"));
+                    assert_eq!(pool.accepted_connections(), 0);
+                    break;
+                }
+            }
+        }
     }
 
     /// CONNECTs `linux.do:443` through the local gateway, completes the local MITM TLS handshake and

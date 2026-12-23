@@ -173,6 +173,10 @@ struct PooledH2Entry {
 }
 
 pub struct UpstreamPool {
+    // A watch test owns a fresh pool. Only connections with negotiated ECH
+    // may enter that pool, including the winner of a hedged handshake.
+    strict_ech: bool,
+    accepted: AtomicU32,
     connector: Arc<SslConnector>,
     doh: Arc<DohResolver>,
     h2_pool: SyncMutex<HashMap<PoolKey, PooledH2Entry>>,
@@ -191,9 +195,15 @@ pub struct UpstreamPool {
 
 impl UpstreamPool {
     pub fn new(doh: Arc<DohResolver>) -> Result<Arc<Self>, String> {
+        Self::with_policy(doh, false)
+    }
+
+    pub(crate) fn with_policy(doh: Arc<DohResolver>, strict_ech: bool) -> Result<Arc<Self>, String> {
         let chromium_major = chromium_major_version();
         let builder = build_chromium_connector_builder_for_major(None, chromium_major)?;
         Ok(Arc::new(Self {
+            strict_ech,
+            accepted: AtomicU32::new(0),
             connector: Arc::new(builder.build()),
             doh,
             h2_pool: SyncMutex::new(HashMap::new()),
@@ -215,6 +225,8 @@ impl UpstreamPool {
         let chromium_major = chromium_major_version();
         let builder = build_chromium_connector_builder_for_major(Some(&override_cfg.ca_cert), chromium_major)?;
         Ok(Arc::new(Self {
+            strict_ech: false,
+            accepted: AtomicU32::new(0),
             connector: Arc::new(builder.build()),
             doh,
             h2_pool: SyncMutex::new(HashMap::new()),
@@ -239,6 +251,8 @@ impl UpstreamPool {
         let chromium_major = chromium_major_version();
         let builder = build_chromium_connector_builder_for_major(Some(ca_cert), chromium_major)?;
         Ok(Arc::new(Self {
+            strict_ech: false,
+            accepted: AtomicU32::new(0),
             connector: Arc::new(builder.build()),
             doh,
             h2_pool: SyncMutex::new(HashMap::new()),
@@ -623,6 +637,30 @@ impl UpstreamPool {
             .retain(|k, entry| k.system_bridge || entry.edge_ip != Some(edge_ip));
     }
 
+    #[cfg(test)]
+    pub(crate) fn accepted_connections(&self) -> u32 {
+        self.accepted.load(Ordering::Acquire)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn require_ech_for_test(&mut self) {
+        self.strict_ech = true;
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn watch_get(&self, path: &str) -> Result<Response<BoxRespBody>, String> {
+        if !self.strict_ech {
+            return Err("watch requires strict ECH".into());
+        }
+        let req = Request::get(path)
+            .header("Host", "linux.do")
+            .header("Accept", "application/json")
+            .header("Accept-Encoding", "identity")
+            .header("User-Agent", "LinuxDoWatch/0.1 (Android; public reader)")
+            .body(empty_req_body()).map_err(|e| e.to_string())?;
+        self.connect_and_send_with_hedge("linux.do", req, HEDGED_TLS_BACKUP_DELAY).await
+    }
+
     async fn connect_and_send_with_hedge(
         &self,
         host: &str,
@@ -671,6 +709,12 @@ impl UpstreamPool {
                 let conn = self
                     .establish_tls_ech_with_hedge(host, effective_hedge_delay)
                     .await?;
+                if self.strict_ech {
+                    if !conn.tls.ssl().ech_accepted() {
+                        return Err("ECH not accepted on selected connection".into());
+                    }
+                    self.accepted.fetch_add(1, Ordering::Release);
+                }
                 let net_gen = conn.network_gen;
                 let edge_ip = conn.edge_ip;
                 let alpn = conn
@@ -1106,6 +1150,9 @@ impl UpstreamPool {
                         list,
                     ),
                     Err(doh_err) => {
+                        if self.strict_ech {
+                            return Err(format!("strict DoH unavailable: {doh_err}"));
+                        }
                         if net_bind::bypass_vpn() {
                             return Err(format!(
                                 "DoH unavailable under bypass_vpn for {host} (OS DNS fallback disabled): {doh_err}"

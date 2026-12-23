@@ -1,0 +1,10 @@
+*
+!native-ech/
+native-ech/*
+!native-ech/src/
+!native-ech/Cargo.toml
+!native-ech/Cargo.lock
+!tools/
+tools/*
+!tools/armv7.sh
+!tools/Dockerfile
