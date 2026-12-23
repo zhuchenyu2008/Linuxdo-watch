@@ -57,7 +57,14 @@ fun main(args: Array<String>) {
             if (name == "pin" || name == "ticket")
                 fields[index] = fields[index].map { if (it == '0') '1' else '0' }.joinToString("")
             val scanned = requireNotNull(PairInvite.decode(fields.joinToString("/")))
+            val forumDenied = IllegalStateException("mock forum refusal")
             val server = FutureTask {
+                if (name == "probe") {
+                    (listener.accept() as SSLSocket).use { client ->
+                        val probe = runCatching { actual.receive(client, { true }, { error("unexpected content") }) }
+                        check(probe.exceptionOrNull() is java.io.IOException)
+                    }
+                }
                 runCatching {
                     (listener.accept() as SSLSocket).use { client ->
                         actual.receive(client, { name != "expired" }, { it == "mock" })
@@ -65,13 +72,17 @@ fun main(args: Array<String>) {
                 }.getOrNull()
             }
             thread(isDaemon = true) { server.run() }
-            var requested = false
-            val ok = runCatching {
+            var requested = 0
+            if (name == "probe") {
+                Socket(local, listener.localPort).use { socket -> runSynchronous { scanned.probe(socket) } }
+            }
+            val result = runCatching {
                 Socket(local, listener.localPort).use { socket ->
                     runSynchronous {
                         scanned.deliver(socket) {
-                            requested = true
+                            requested++
                             when (name) {
+                                "forum" -> throw forumDenied
                                 "oversize" -> "X".repeat(4097)
                                 "invalid" -> "unexpected"
                                 else -> "mock"
@@ -79,12 +90,23 @@ fun main(args: Array<String>) {
                         }
                     }
                 }
-            }.isSuccess
+            }
             val received = server.get(10, TimeUnit.SECONDS)
-            check((received == "mock") == (name == "ok") && ok == (name == "ok")) { name }
-            check(requested == (name in listOf("ok", "oversize", "invalid"))) { "early issuance $name" }
+            val success = name == "ok" || name == "probe"
+            check((received == "mock") == success && result.isSuccess == success) { name }
+            val expected = when (name) {
+                "pin" -> PairStage.TLS
+                "ticket", "expired" -> PairStage.TICKET
+                "oversize" -> PairStage.SEND
+                "invalid" -> PairStage.RECEIPT
+                else -> null
+            }
+            check((result.exceptionOrNull() as? PairLinkFailure)?.stage == expected) { "stage $name" }
+            if (name == "forum") check(result.exceptionOrNull() === forumDenied)
+            val beforeGrant = name in listOf("pin", "ticket", "expired")
+            check(requested == (if (beforeGrant) 0 else 1)) { "issuance count $name" }
             println("pairing $name passed")
         }
     }
-    listOf("ok","pin","ticket","expired","oversize","invalid").forEach(::scenario)
+    listOf("ok", "probe", "pin", "ticket", "expired", "forum", "oversize", "invalid").forEach(::scenario)
 }

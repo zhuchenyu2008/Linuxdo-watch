@@ -10,9 +10,23 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
+import java.util.concurrent.CancellationException
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
+
+internal enum class PairStage { WIFI, CONNECT, TLS, TICKET, SEND, RECEIPT }
+
+// Preserve the cause for local classification, but never render its text.
+internal class PairLinkFailure(val stage: PairStage, cause: Exception) : Exception(stage.name, cause)
+
+internal inline fun <T> pairingStep(stage: PairStage, block: () -> T): T = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    throw PairLinkFailure(stage, e)
+}
 
 // This is a one-use connection invitation. No username, forum URL or account
 // authorization goes into the QR. The peer address must also be on the current LAN.
@@ -84,22 +98,38 @@ internal class PairInvite private constructor(
         return DataInputStream(socket.inputStream) to DataOutputStream(socket.outputStream)
     }
 
-    /** Only solicit a new grant after verifying the watch and receiving its ready signal. */
-    suspend fun deliver(connection: Socket, grant: suspend () -> String) {
-        val tls = clientContext().socketFactory.createSocket(connection, address.hostAddress, port, true) as SSLSocket
-        tls.use {
-            val (input, output) = streams(it)
-            output.write(ticket)
-            output.flush()
-            check(input.readUnsignedByte() == 1)
+    // A probe ends after the ready signal. Watch 233 already treats an EOF
+    // here as an interrupted connection and keeps the same QR active.
+    suspend fun probe(connection: Socket) = exchange(connection, null)
+
+    suspend fun deliver(connection: Socket, grant: suspend () -> String) = exchange(connection, grant)
+
+    private suspend fun exchange(connection: Socket, grant: (suspend () -> String)?) {
+        val tls = pairingStep(PairStage.TLS) {
+            clientContext().socketFactory.createSocket(connection, address.hostAddress, port, true) as SSLSocket
+        }
+        try {
+            val (input, output) = pairingStep(PairStage.TLS) { streams(tls) }
+            pairingStep(PairStage.TICKET) {
+                output.write(ticket)
+                output.flush()
+                check(input.readUnsignedByte() == 1)
+            }
+            if (grant == null) return
+            // Forum and account errors belong to the caller, not the transport.
             val value = grant().toByteArray(Charsets.UTF_8)
             try {
-                require(value.size in 1..4096)
-                output.writeInt(value.size)
-                output.write(value)
-                output.flush()
-                check(input.readUnsignedByte() == 2)
+                pairingStep(PairStage.SEND) {
+                    require(value.size in 1..4096)
+                    output.writeInt(value.size)
+                    output.write(value)
+                    output.flush()
+                }
+                pairingStep(PairStage.RECEIPT) { check(input.readUnsignedByte() == 2) }
             } finally { value.fill(0) }
+        } finally {
+            // An error in close_notify cannot invalidate an authenticated ACK.
+            runCatching { tls.close() }
         }
     }
 

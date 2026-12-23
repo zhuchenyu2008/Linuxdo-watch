@@ -11,6 +11,7 @@ import android.security.keystore.KeyProperties
 import do_.linux.lindo.core.network.QrLoginManager
 import do_.linux.lindo.core.network.QrParseResult
 import java.io.Closeable
+import java.io.IOException
 import java.net.*
 import java.security.KeyPairGenerator
 import java.security.KeyStore
@@ -154,13 +155,48 @@ internal class WatchListener(private val cm: ConnectivityManager) : Closeable {
     }
 }
 
-internal suspend fun deliverToWatch(cm: ConnectivityManager, invite: PairInvite,
-    grant: suspend () -> String) = withContext(Dispatchers.IO) {
-    val lan = watchLan(cm, invite.address) ?: throw WatchFailure("请让两台设备连接同一个 Wi-Fi")
-    Socket().use { socket ->
-        lan.network.bindSocket(socket)
-        socket.connect(InetSocketAddress(invite.address, invite.port), 4500)
-        ensureActive()
-        invite.deliver(socket, grant)
+private fun openWatchSocket(cm: ConnectivityManager, lan: WatchLan, invite: PairInvite): Socket {
+    // Prefer an ordinary local socket when Wi-Fi is already Android's chosen
+    // network. Some phones disallow rebinding sockets to an explicit network.
+    // With VPN or cellular as default, use only the selected Wi-Fi network.
+    val defaultWifi = cm.activeNetwork == lan.network
+    fun open(explicit: Boolean): Socket {
+        val socket = if (explicit) lan.network.socketFactory.createSocket() else Socket(Proxy.NO_PROXY)
+        try {
+            socket.bind(InetSocketAddress(lan.address, 0))
+            socket.connect(InetSocketAddress(invite.address, invite.port), 3500)
+            if (socket.localAddress != lan.address || socket.inetAddress != invite.address)
+                throw IOException("Wi-Fi route changed")
+            return socket
+        } catch (e: Exception) {
+            runCatching { socket.close() }
+            throw e
+        }
+    }
+    if (!defaultWifi) return open(true)
+    return try { open(false) } catch (e: IOException) {
+        // A second route is safe only before TLS or any forum operation.
+        if (cm.getLinkProperties(lan.network)?.linkAddresses?.none { it.address == lan.address } != false) throw e
+        open(true)
     }
 }
+
+private suspend fun watchExchange(cm: ConnectivityManager, invite: PairInvite,
+    grant: (suspend () -> String)?) = withContext(Dispatchers.IO) {
+    val lan = pairingStep(PairStage.WIFI) { watchLan(cm, invite.address) }
+        ?: throw WatchFailure("W1 · 未找到手表所在的 Wi-Fi 网段。请让两台设备连接同一家庭 Wi-Fi。")
+    val socket = pairingStep(PairStage.CONNECT) { openWatchSocket(cm, lan, invite) }
+    try {
+        ensureActive()
+        if (grant == null) invite.probe(socket)
+        else invite.deliver(socket, grant)
+    } finally {
+        runCatching { socket.close() }
+    }
+}
+
+internal suspend fun probeWatch(cm: ConnectivityManager, invite: PairInvite) =
+    watchExchange(cm, invite, null)
+
+internal suspend fun deliverToWatch(cm: ConnectivityManager, invite: PairInvite,
+    grant: suspend () -> String) = watchExchange(cm, invite, grant)
