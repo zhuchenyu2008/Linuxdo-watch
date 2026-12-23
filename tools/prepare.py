@@ -54,6 +54,14 @@ def stage(phone=False):
     replace(config, "    compileSdkMinor = 0\n", "")
     replace(config, 'keyAlias = "androiddebugkey"', 'keyAlias = "reader"')
     replace(config, 'minSdk = 24', 'minSdk = 30')
+    # Keep the installed launcher component names so pinned shortcuts and
+    # Android's enabled-alias state survive updates. Change only the artwork.
+    manifest = build_dir / "composeApp/src/androidMain/AndroidManifest.xml"
+    xml = manifest.read_text(encoding="utf-8")
+    if xml.count("@mipmap/ic_lindo_happy_system") != 3:
+        raise ValueError("Unexpected LinDo application, round or launcher icon")
+    manifest.write_text(xml.replace("@mipmap/ic_lindo_happy_", "@mipmap/ic_lindo_official_"),
+                        encoding="utf-8", newline="\n")
     main = src / "MainActivity.kt"
     for name in ["WatchPairProtocol.kt", "WatchPairing.kt", "WatchFailure.kt"]:
         shutil.copyfile(ROOT / "watch" / name, src / name)
@@ -62,7 +70,6 @@ def stage(phone=False):
         replace(config, '?: "Lindo"', '?: "腕读配对"')
         # Accept only the authenticated browser callback. Leave all post URLs,
         # shares and standard LinDo QR grants to the user's existing forum app.
-        manifest = build_dir / "composeApp/src/androidMain/AndroidManifest.xml"
         replace_span(manifest, '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"',
                      '    <uses-permission android:name="android.permission.CAMERA"', '')
         replace_span(manifest, '                <data android:scheme="lindo" android:host="auth_redirect"',
