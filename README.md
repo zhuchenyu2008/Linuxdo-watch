@@ -54,6 +54,9 @@ python tools/verify_watch.py --install --read
 
 手表包为 `build/LinuxDoWatch-armv7.apk`。已有 32 位网络库时可用 `python tools/build.py` 重编。手机包为 `build/LinuxDoPair-arm64.apk`，使用上游 ARM64 网络库，可独立构建。脚本检查两端的 ABI、签名、打包库一致性和 DEX。最后一条命令会安装手表包、唤醒屏幕并运行测试，只在接入目标手表后使用。该测试要求游客模式，会打开一篇有回复的公开帖子。已登录时请使用 `--launch` 代替 `--read`。应用不需要电脑持续连接。
 
+## Linux-do
+- Linux.do 一个优秀的平台
+
 ## 诊断
 
 ADB 的 WristRead 标签只输出本次测试的聚合状态。Wi-Fi 绑定、DoH 返回配置、ECH 成功、列表加载、帖子正文加载需要分别核对。一次握手可以承载多次 HTTP/2 请求。Linux.do 的 A 记录中可用地址数为零时，LinDo 还可选用 HTTPS 记录中的提示地址和内置候选地址。日志中没有论坛标题、正文、账号、完整地址或凭据。上游客户端自身的本地诊断与缓存遵循 LinDo 的实现。
