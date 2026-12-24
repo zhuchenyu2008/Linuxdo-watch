@@ -7,6 +7,31 @@ fun main() {
         check(value) { "Case ${passed + 1} failed" }
         passed++
     }
+    fun start(dx: Float, dy: Float, held: Boolean = false) = backSwipeStart(dx, dy, 16f, held)
+    expect(start(0f, 0f) == SwipeStart.WAIT)
+    expect(start(-16f, 3f) == SwipeStart.WAIT)
+    expect(start(-17f, 3f) == SwipeStart.DRAG)
+    expect(start(42f, 0f) == SwipeStart.PASS)
+    expect(start(-4f, 28f) == SwipeStart.PASS)
+    expect(start(-4f, -28f) == SwipeStart.PASS)
+    expect(start(-24f, 20f) == SwipeStart.PASS)
+    expect(start(-30f, -20f) == SwipeStart.DRAG)
+    expect(start(-90f, 0f, held = true) == SwipeStart.PASS)
+    // Distances are measured from the initial touch, including when the finger reverses.
+    fun swipe(dx: Float, speed: Float = 0f) = shouldSwipeBack(backSwipeProgress(dx, 466), speed)
+    expect(!swipe(-139f))
+    expect(swipe(-140f))
+    expect(!swipe(-55f, -1600f))
+    expect(!swipe(-56f, -799f))
+    expect(swipe(-56f, -800f))
+    expect(!swipe(-90f, 1200f))
+    expect(!swipe(100f, -1200f))
+    expect(!shouldSwipeBack(.12f, -900f))
+    expect(shouldSwipeBack(.30f, 0f))
+    expect(backSwipeProgress(-500f, 466) == 1f)
+    expect(backSwipeProgress(-100f, 0) == 0f)
+    expect(listOf(-20f, -165f, -65f, 8f).map { swipe(it) } == listOf(false, true, false, false))
+
     val reply = Draft(Writing.REPLY, "me", topicId = 5, floor = 17, to = "other", body = "text")
     expect(reply.invalid("me", 5) == null)
     expect(reply.invalid("changed", 5) != null)

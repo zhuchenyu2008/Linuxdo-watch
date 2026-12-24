@@ -2,6 +2,24 @@
 package do_.linux.lindo
 
 import java.net.URI
+import kotlin.math.abs
+
+internal const val BACK_SWIPE_DISTANCE = .30f
+internal enum class SwipeStart { WAIT, PASS, DRAG }
+
+// Decide once, before consuming any movement. Leave diagonal drags to the list.
+internal fun backSwipeStart(dx: Float, dy: Float, slop: Float, longPress: Boolean): SwipeStart = when {
+    longPress -> SwipeStart.PASS
+    maxOf(abs(dx), abs(dy)) <= slop -> SwipeStart.WAIT
+    -dx >= 1.5f * abs(dy) -> SwipeStart.DRAG
+    else -> SwipeStart.PASS
+}
+
+internal fun backSwipeProgress(dx: Float, width: Int): Float =
+    if (width > 0) (-dx / width).coerceIn(0f, 1f) else 0f
+
+internal fun shouldSwipeBack(progress: Float, velocityXDp: Float): Boolean =
+    progress >= BACK_SWIPE_DISTANCE || (progress > .12f && velocityXDp <= -800f)
 
 internal enum class Channel(val label: String, val path: String = "", val account: Boolean = false) {
     LATEST("最新", "latest.json"), TOP("热门", "top.json"), CATEGORY("板块", "latest.json"),

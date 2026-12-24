@@ -5,7 +5,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.util.Log
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
@@ -86,8 +85,6 @@ import kotlinx.coroutines.*
     CompositionLocalProvider(LocalLinDoDarkTheme provides s.dark, LocalPalette provides palette,
         LocalDensity provides Density(density.density, s.textScale)) {
         MaterialTheme(colorScheme = if (s.dark) darkColorScheme(primary = Gold) else lightColorScheme(primary = Blue)) {
-            BackHandler(s.web == null && (s.panel != Panel.READER || s.target != null ||
-                s.board != Board() || s.writing)) { s.back() }
             val browser = s.web
             if (browser != null || s.panel == Panel.OTHER_LOGIN || s.panel == Panel.COMPOSE) {
                 KeepAwakeDuringInput()
@@ -99,8 +96,10 @@ import kotlinx.coroutines.*
                 else Box(Modifier.fillMaxSize().background(Background), contentAlignment = Alignment.Center) {
                     Button("登录页暂不可用，返回") { s.webDone(false) }
                 }
-            } else if (s.panel == Panel.LOGIN) WatchScanLogin(s, cm)
-            else key(s.panel) { WatchScreen(s) }
+            } else WatchSwipeBack(s) {
+                if (s.panel == Panel.LOGIN) WatchScanLogin(s, cm)
+                else key(s.panel) { WatchScreen(s) }
+            }
         }
     }
 }
