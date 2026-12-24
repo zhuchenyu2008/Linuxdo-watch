@@ -78,7 +78,7 @@ def main():
                 "-validity", "3650", "-dname", "CN=Watch Reader Debug")
         stage(args.phone)
         gradle = LAB / "gradle-8.13/bin/gradle.bat"
-        version = (235, "1.1.76-pair.5") if args.phone else (236, "1.1.76-watch.6")
+        version = (235, "1.1.76-pair.5") if args.phone else (237, "1.1.76-watch.7")
         run(gradle if gradle.exists() else "gradle.bat", "--console=plain", "--max-workers=6",
             f"-PlindoVersionCode={version[0]}", f"-PlindoVersionName={version[1]}",
             ":composeApp:assembleRelease", cwd=project)

@@ -13,7 +13,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
@@ -117,16 +117,16 @@ private suspend fun AwaitPointerEventScope.trackDrag(motion: SwipeMotion, veloci
         if (active && page != null) trackBackSwipe(motion)
     }) {
         Icon(Icons.ArrowLeft, null, tint = Gold,
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 14.dp).size(36.dp)
+            modifier = Modifier.align(AbsoluteAlignment.CenterLeft).absolutePadding(left = 14.dp).size(36.dp)
                 .graphicsLayer {
                     val reveal = (motion.progress / BACK_SWIPE_DISTANCE).coerceIn(0f, 1f)
                     alpha = minOf(reveal, (1f - motion.progress) * 4f)
-                    translationX = size.width * .8f * (1f - reveal)
+                    translationX = -size.width * .8f * (1f - reveal)
                     scaleX = .72f + .28f * reveal
                     scaleY = scaleX
                 }.background(Color(0xff302613), CircleShape).padding(7.dp))
         Box(Modifier.matchParentSize().graphicsLayer {
-            translationX = -size.width * motion.progress
+            translationX = size.width * motion.progress
             scaleX = 1f - .045f * (motion.progress / BACK_SWIPE_DISTANCE).coerceIn(0f, 1f)
             scaleY = scaleX
         }) { content() }
