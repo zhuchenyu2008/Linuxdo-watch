@@ -55,8 +55,11 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--native", action="store_true", help="Build Rust/NDK and run native tests in Docker")
     p.add_argument("--verify-only", action="store_true")
+    p.add_argument("--test-reading", action="store_true", help="Run the watch reading tests with a fake forum transport")
     p.add_argument("--phone", action="store_true", help="Build Android arm64 pairing companion")
     args = p.parse_args()
+    if args.test_reading and (args.phone or args.verify_only):
+        p.error("--test-reading requires a watch build")
     project = PHONE if args.phone else APP
     LAB.mkdir(exist_ok=True)
     BUILD.mkdir(exist_ok=True)
@@ -78,10 +81,11 @@ def main():
                 "-validity", "3650", "-dname", "CN=Watch Reader Debug")
         stage(args.phone)
         gradle = LAB / "gradle-8.13/bin/gradle.bat"
-        version = (235, "1.1.76-pair.5") if args.phone else (237, "1.1.76-watch.7")
+        version = (235, "1.1.76-pair.5") if args.phone else (238, "1.1.76-watch.8")
+        tests = [":composeApp:testReleaseUnitTest", "--tests", "do_.linux.lindo.WatchReadingTest"] if args.test_reading else []
         run(gradle if gradle.exists() else "gradle.bat", "--console=plain", "--max-workers=6",
             f"-PlindoVersionCode={version[0]}", f"-PlindoVersionName={version[1]}",
-            ":composeApp:assembleRelease", cwd=project)
+            *tests, ":composeApp:assembleRelease", cwd=project)
     verify(project / "composeApp/build/outputs/apk/release/composeApp-release.apk", args.phone)
 
 

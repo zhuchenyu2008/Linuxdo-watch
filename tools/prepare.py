@@ -107,6 +107,9 @@ def stage(phone=False):
 
     for source in (ROOT / "watch").glob("Watch*.kt"):
         shutil.copyfile(source, src / source.name)
+    unit_tests = build_dir / "composeApp/src/androidUnitTest/kotlin/do_/linux/lindo"
+    unit_tests.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / "tests/WatchReadingTest.kt", unit_tests / "WatchReadingTest.kt")
     # Retain LinDo's platform/session bootstrap and replace only its phone UI.
     replace_span(main, "        setContent {\n", "        // Explicit debug-only, app-private import.",
                  "        setContent { WatchShell() }\n\n")

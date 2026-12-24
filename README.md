@@ -22,6 +22,14 @@
 
 草稿在当前应用进程内按账号、主题和目标楼层区分。退回后可从原入口继续编辑，退出账号或进程被回收后草稿清除。发送结果未确认时请先刷新，检查已发送或待审核列表，避免重复发出。特殊话题以论坛显示的权限、积分和审核要求为准。
 
+## 同步阅读记录
+
+从手表版 `1.1.76-watch.8`（238）起，登录后正常阅读即可同步，无需打开额外开关。腕读保留打开主题时的访问记录，并通过 Discourse 的 [阅读接口](https://github.com/discourse/discourse/blob/main/app/models/post_timing.rb) 提交实际可见的楼层号和停留时间。楼层在前台连续可见至少一秒才会提交，预加载或快速滑过的楼层不会标为已读。游客模式、息屏、切到其他页面或连续三分钟没有滚动时暂停计时。
+
+记录会分批发送。断网、限流或需要站点验证时，未确认的记录可在恢复后重试。官网会对已读楼层去重，并按服务端收到记录的时间间隔计算[阅读时间](https://github.com/discourse/discourse/blob/main/app/models/user_stat.rb)。重读同一楼、只看私信或离线阅读后补传，统计数字可能不会等量增加。
+
+在手表「我的 → 个人资料」可以查看官网返回的已阅读帖子数和阅读时间。缺失或为零的数字会隐藏。核对时，可用同一账号在手表上阅读一篇之前没看过的普通主题，花一两分钟阅读几条回复，返回列表保持联网，稍后重新打开个人资料或刷新 Linux.do 的「摘要」页。
+
 ## 首次登录
 
 手表显示二维码，手机扫描并授权。全程无需手动传图或复制口令。请使用「腕读配对」扫码，系统相机和原版 LinDo 不识别这种配对码。
@@ -40,6 +48,7 @@
 ## 代码与构建
 
 - [watch/WatchShell.kt](watch/WatchShell.kt) 实现圆屏导航，调用 LinDo 的 LinuxDoRepository 读取列表、话题和楼层，沿用原客户端的账号和验证逻辑。
+- [watch/WatchReading.kt](watch/WatchReading.kt) 将圆屏可见楼层交给 LinDo 的 ScreenTrackEngine，复用按账号保存的队列和请求限流。运行 `python tools/build.py --test-reading` 可在构建手表包时用模拟账号和本地请求拦截验证阅读同步，无需登录论坛。
 - [phone/PhoneShell.kt](phone/PhoneShell.kt) 处理手机登录、扫码和确认。[watch/WatchPairProtocol.kt](watch/WatchPairProtocol.kt) 实现双方共用的单次配对协议。
 - [native-ech](native-ech) 保留上游网络代码和 Cargo.lock。直接模式在选中的 TLS 连接接受 ECH 之后才发送论坛请求。Android 网关绑定物理网络，无有效句柄时终止该路径。
 - [tools/prepare.py](tools/prepare.py) 从固定的上游提交生成隔离构建目录，应用手表配置和入口改动。不会改写上游仓库。

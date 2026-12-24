@@ -176,6 +176,15 @@ internal fun LazyListScope.panels(s: WatchState, screen: Panel) {
             item { SmartAvatar(profile.username, profile.avatarTemplate, null, size = 44.dp, enableAnimations = false) }
             title(profile.displayName.ifBlank { profile.username })
             item { Label("@${profile.username} · ${profile.trustLevelName}", Blue) }
+            if (profile.username.equals(s.owner, true)) {
+                // The profile already includes the site's summary. Missing fields default to zero.
+                if (profile.postsReadCount > 0) item { Label("已阅读帖子数  ${profile.postsReadCount}", Ink, 14) }
+                if (profile.timeReadSeconds > 0) item {
+                    val seconds = profile.timeReadSeconds
+                    val hours = if (seconds >= 3600) "${seconds / 3600} 小时 " else ""
+                    Label("阅读时间  $hours${seconds / 60 % 60} 分 ${seconds % 60} 秒", Ink, 14)
+                }
+            }
             if (profile.bioExcerpt.isNotBlank()) item { Label(plain(profile.bioExcerpt)) }
             if (!profile.username.equals(s.owner, true)) {
                 action("关注管理", Icons.Users) { s.showFollow(profile.username) }

@@ -46,6 +46,7 @@ import kotlinx.coroutines.*
         }
     }
     WatchNetwork(cm)
+    WatchReadingSync(s)
     LaunchedEffect(s.dark, s.rich, s.avatars, s.textScale) {
         prefs.edit().putBoolean("dark", s.dark).putBoolean("avatars", s.avatars)
             .putBoolean("rich", s.rich).putFloat("scale", s.textScale).apply()

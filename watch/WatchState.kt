@@ -61,7 +61,8 @@ internal class WatchState(
         private set
     val drafts = mutableStateMapOf<String, Draft>()
     var lastUpdate by mutableLongStateOf(0L)
-    private var session = Auth.sessionGeneration
+    var session by mutableLongStateOf(Auth.sessionGeneration)
+        private set
     private var authenticating = false
     private var task: Job? = null
     private var serial = 0L
