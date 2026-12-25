@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -88,7 +89,6 @@ import kotlinx.coroutines.*
         if (s.dark) darkColorScheme(primary = primary) else lightColorScheme(primary = primary)
     }
     CompositionLocalProvider(LocalLinDoDarkTheme provides s.dark, LocalPalette provides palette,
-        LocalLinDoAnimations provides false,
         LocalDensity provides Density(density.density, s.textScale)) {
         MaterialTheme(colorScheme = colors) {
             val browser = s.web
@@ -162,20 +162,22 @@ import kotlinx.coroutines.*
     Box(Modifier.fillMaxSize().background(Background)) {
         if (main) {
             val pull = rememberPullToRefreshState()
-            val pulling by remember(pull) { derivedStateOf { pull.distanceFraction > 0f } }
             val threshold = 42.dp
             Box(Modifier.fillMaxSize().pullToRefresh(isRefreshing = s.refreshing, state = pull,
                 enabled = !s.busy || s.refreshing, threshold = threshold, onRefresh = { s.refresh(true) })) {
                 content()
-                if (pulling || s.refreshing) PullToRefreshDefaults.Indicator(state = pull, isRefreshing = s.refreshing,
+                PullToRefreshDefaults.Indicator(state = pull, isRefreshing = s.refreshing,
                     modifier = Modifier.align(Alignment.TopCenter),
                     containerColor = Surface, color = Accent)
             }
         } else content()
-        // The empty reader already has a loading label. Avoid animating a
-        // second indicator throughout startup and while waiting for Wi-Fi.
-        if (s.busy && !s.refreshing && (!main || s.detail != null ||
-                (s.target == null && s.page.rows.isNotEmpty()))) LinearProgressIndicator(Modifier.align(Alignment.TopCenter)
-            .padding(top = 10.dp).width(60.dp).height(2.dp), color = Gold)
+        if (s.busy && !s.refreshing) {
+            // Keep the moving highlight on its own layer above the reader.
+            LinearProgressIndicator(
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp)
+                    .width(60.dp).height(2.dp).graphicsLayer(),
+                color = Gold
+            )
+        }
     }
 }
