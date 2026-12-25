@@ -3,7 +3,9 @@ package do_.linux.lindo
 
 import android.net.ConnectivityManager
 import android.util.Log
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.runtime.*
 import do_.linux.lindo.core.model.*
 import do_.linux.lindo.core.network.*
@@ -13,6 +15,10 @@ import kotlinx.coroutines.*
 
 internal const val LOGIN = "https://linux.do/login"
 internal const val VERIFY = "https://linux.do/challenge#lindo-verify"
+
+@OptIn(ExperimentalFoundationApi::class)
+private fun readerList() = LazyListState(cacheWindow = LazyLayoutCacheWindow(1f, .5f))
+
 internal enum class Panel {
     READER, MENU, ACCOUNT, LOGIN, OTHER_LOGIN, LOGOUT, SEARCH, CATEGORY, TOPIC, POST, JUMP, ALERTS, PROFILE,
     COMPOSE, PREVIEW, BOARD_PICKER, MARK_READ, LINK, REACTIONS, DISCARD, OPTIONS, PEOPLE, FOLLOW
@@ -22,16 +28,18 @@ internal class WatchState(
     private val scope: CoroutineScope, private val cm: ConnectivityManager,
     private val toast: (String) -> Unit, private var autoRead: Boolean
 ) {
-    val feedScroll = LazyListState()
-    var threadScroll by mutableStateOf(LazyListState())
+    val smokeTest = autoRead
+    val feedScroll = readerList()
+    var threadScroll by mutableStateOf(readerList())
     var board by mutableStateOf(Board())
         private set
     var page by mutableStateOf(Page())
         private set
     var target by mutableStateOf<Destination?>(null)
         private set
-    var detail by mutableStateOf<TopicDetailModel?>(null)
+    var thread by mutableStateOf<WatchThread?>(null, referentialEqualityPolicy())
         private set
+    val detail get() = thread?.detail
     var authorOnly by mutableStateOf<String?>(null)
         private set
     var owner by mutableStateOf(accountName())
@@ -100,7 +108,7 @@ internal class WatchState(
         } else if (target != null) {
             stopLoading()
             target = null
-            detail = null
+            thread = null
             authorOnly = null
             error = null
             if (dirty || page.rows.isEmpty()) refresh()
@@ -127,7 +135,7 @@ internal class WatchState(
         query = ""
         link = ""
         page = Page()
-        detail = null
+        thread = null
         dirty = true
         reader()
         if (wasPrivate) { target = null; authorOnly = null; board = Board() }
@@ -256,7 +264,7 @@ internal class WatchState(
         if (writing) return
         if (to.channel.account && !loggedIn) { push(Panel.LOGIN); return }
         target = null
-        detail = null
+        thread = null
         authorOnly = null
         page = Page()
         board = to
@@ -267,8 +275,8 @@ internal class WatchState(
     fun open(where: Destination, author: String? = null) {
         if (where.id <= 0 || writing) return
         reader()
-        detail = null
-        threadScroll = LazyListState()
+        thread = null
+        threadScroll = readerList()
         target = where
         authorOnly = author
         refresh()
@@ -280,11 +288,15 @@ internal class WatchState(
         if (manual) toast("正在刷新")
         runTask {
             if (dest == null) {
-                val part = loadBoard(board, if (more) page else null)
-                page = if (more) page.append(part) else part.copy(rows = part.rows.distinctBy { it.key })
-                dirty = false
-                if (!more) feedScroll.scrollToItem(0)
+                val board = this.board
+                val previous = page
+                val part = withContext(Dispatchers.Default) {
+                    loadBoard(board, if (more) previous else null)
+                }
                 evidence = route(cm, if (board == Board()) "list" else "feed", part.rows.size)
+                page = if (more) previous.append(part) else part.copy(rows = part.rows.distinctBy { it.key })
+                dirty = false
+                if (!more && feedScroll.canScrollBackward) feedScroll.requestScrollToItem(0)
                 if (autoRead && !Auth.isAuthorized()) {
                     autoRead = false
                     val choice = page.rows.firstOrNull { it.topic > 0 && it.discussion }
@@ -295,13 +307,16 @@ internal class WatchState(
                 val loaded = Repo.fetchTopicDetail(dest.id, trackVisit = loggedIn,
                     filterUsername = authorOnly, targetPostNumber = focus.takeIf { it > 1 })
                 if (loaded.posts.isEmpty()) throw WatchFailure(loaded.loadError ?: "这里还没有可见楼层")
-                detail = loaded
-                evidence = route(cm, "detail", loaded.posts.size,
-                    loaded.posts.firstOrNull { it.postNumber == 1 }?.let { plain(it.cookedHtml).length } ?: 0)
+                val prepared = loaded.prepareThread(rich)
+                val chars = if (smokeTest) withContext(Dispatchers.Default) {
+                    loaded.posts.firstOrNull { it.postNumber == 1 }?.let { plain(it.cookedHtml).length } ?: 0
+                } else 0
+                evidence = route(cm, "detail", loaded.posts.size, chars)
+                thread = prepared
                 Log.i("WristRead", "op=floors replies=" + loaded.posts.count {
                     it.postNumber > 1 && !it.isSmallAction && it.cookedHtml.isNotBlank() })
                 if (focus > 1) scrollToFloor(focus)
-                else threadScroll.scrollToItem(0)
+                else if (manual) threadScroll.requestScrollToItem(0)
             }
             lastUpdate = System.currentTimeMillis()
             if (manual) toast("已刷新")
@@ -310,16 +325,16 @@ internal class WatchState(
     }
 
     private fun visibleFloor(): Int? {
-        val firstKey = threadScroll.layoutInfo.visibleItemsInfo.firstOrNull { it.key is Int }?.key as? Int
-        return detail?.posts?.firstOrNull { it.id == firstKey }?.postNumber
+        val current = thread ?: return null
+        return threadScroll.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull {
+            current.postAt(it.index, it.key)?.postNumber
+        }
     }
 
-    private suspend fun scrollToFloor(floor: Int) {
-        val rows = detail?.posts.orEmpty()
-        val index = rows.indexOfFirst { it.postNumber == floor }
-        if (index < 0) { toast("未找到这一楼"); return }
-        withFrameNanos { }
-        threadScroll.scrollToItem(index + 1)
+    private fun scrollToFloor(floor: Int) {
+        val index = thread?.floorIndex(floor) ?: 0
+        if (index == 0) { toast("未找到这一楼"); return }
+        threadScroll.requestScrollToItem(index)
     }
 
     fun goTo(floor: Int) {
@@ -327,18 +342,22 @@ internal class WatchState(
         if (floor <= 0) { error = "请输入正整数楼层"; return }
         reader()
         if (detail?.posts?.any { it.postNumber == floor } == true) {
-            scope.launch { scrollToFloor(floor) }
+            scrollToFloor(floor)
         } else open(where.copy(floor = floor))
     }
 
     fun loadFloors(after: Boolean) {
-        val t = detail ?: return
-        val ids = remainingIds(t.streamIds, t.posts.map { it.id }.toSet(), after)
+        val current = thread ?: return
+        val t = current.detail
+        val ids = if (after) current.after else current.before
         if (ids.isEmpty() || busy) return
         runTask {
             val added = Repo.fetchMoreTopicPosts(t.id, ids)
-            detail = t.copy(posts = (t.posts + added).distinctBy { it.id }.sortedBy { it.postNumber },
-                streamIds = t.streamIds - (ids.toSet() - added.map { it.id }.toSet()))
+            val updated = withContext(Dispatchers.Default) {
+                t.copy(posts = (t.posts + added).distinctBy { it.id }.sortedBy { it.postNumber },
+                    streamIds = t.streamIds - (ids.toSet() - added.map { it.id }.toSet()))
+            }
+            thread = updated.prepareThread(rich, current)
             if (added.isEmpty()) toast("部分楼层暂不可见")
         }
     }
@@ -406,7 +425,8 @@ internal class WatchState(
     }
 
     private fun replacePost(p: PostItemModel) {
-        detail = detail?.let { t -> t.copy(posts = t.posts.map { if (it.id == p.id) p else it }) }
+        val t = detail ?: return
+        thread = thread?.copy(detail = t.copy(posts = t.posts.map { if (it.id == p.id) p else it }))
     }
 
     fun reaction(p: PostItemModel, type: String) = requireLogin {
@@ -443,7 +463,7 @@ internal class WatchState(
         val topic = detail ?: return@requireLogin
         runTask(write = true) {
             if (!Repo.setTopicNotificationLevel(topic.id, level)) throw WatchFailure(Repo.lastMutationErrorOr("设置未成功"))
-            detail = topic.copy(notificationLevel = level)
+            thread = thread?.copy(detail = topic.copy(notificationLevel = level))
             reader()
             toast("已更改主题通知")
         }

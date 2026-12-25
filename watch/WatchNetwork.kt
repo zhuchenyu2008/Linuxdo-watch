@@ -12,11 +12,16 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import do_.linux.lindo.ech.EchGatewayManager
 import do_.linux.lindo.ech.NativeEchBridge
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal data class Route(val wifi: Boolean, val active: Boolean, val accepted: Boolean, val blocked: Boolean)
-internal fun route(manager: ConnectivityManager, operation: String, count: Int = 0, body: Int = 0): Route {
+internal suspend fun route(manager: ConnectivityManager, operation: String, count: Int = 0, body: Int = 0) =
+    withContext(Dispatchers.IO) { inspectRoute(manager, operation, count, body) }
+
+private fun inspectRoute(manager: ConnectivityManager, operation: String, count: Int, body: Int): Route {
     val status = runCatching { JSONObject(NativeEchBridge.nativeGetStatusJson()) }.getOrNull() ?: JSONObject()
     val handle = status.optLong("netHandle")
     val caps = runCatching { manager.getNetworkCapabilities(Network.fromNetworkHandle(handle)) }.getOrNull()

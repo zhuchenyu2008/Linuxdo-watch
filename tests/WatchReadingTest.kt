@@ -31,12 +31,12 @@ class WatchReadingTest {
         fixture.reset()
     }
 
-    @Test fun onlyVisibleThreadRowsWithMatchingKeysCount() {
-        val detail = TopicDetailModel(42, "topic", "category", posts = listOf(first, reply,
+    @Test fun onlyVisibleThreadRowsWithMatchingKeysCount() = runBlocking {
+        val thread = TopicDetailModel(42, "topic", "category", posts = listOf(first, reply,
             reply.copy(id = 863, isSmallAction = true), reply.copy(id = 864, topicId = 101),
-            reply.copy(id = 865, cookedHtml = "")))
+            reply.copy(id = 865, cookedHtml = ""))).prepareThread(rich = true)
         fun post(index: Int, key: Any, y: Int = 0, height: Int = 300) =
-            detail.visiblePost(index, key, y, height, -42, 424)
+            thread.visiblePost(index, key, y, height, -42, 424)
         assertNull(post(0, "header"))
         assertNull(post(1, 862)) // A prepend changed indices before the next layout.
         assertNull(post(1, 710, 420))
@@ -47,6 +47,50 @@ class WatchReadingTest {
         assertNull(post(4, 864))
         assertNull(post(5, 865))
         assertNull(post(6, "more"))
+    }
+
+    @Test fun articlePartsKeepOneFloorAndStableKeysAcrossPaging() = runBlocking {
+        val article = first.copy(cookedHtml = (1..16).joinToString("") { "<p>paragraph $it</p>" })
+        val topic = TopicDetailModel(42, "topic", "category", posts = listOf(article, reply),
+            streamIds = listOf(710, 862, 900))
+        val initial = topic.copy(posts = listOf(reply)).prepareThread(true)
+        assertEquals(listOf(710), initial.before)
+        val thread = topic.prepareThread(true, initial)
+        assertEquals(listOf(900), thread.after)
+        assertTrue(thread.before.isEmpty())
+        assertEquals(1, thread.floorIndex(1))
+        val next = thread.floorIndex(17)
+        assertTrue(next > 2)
+        assertSame(initial.rows.single().part, thread.rows[next - 1].part)
+        assertNull(thread.visiblePost(1, 862, 0, 300, 0, 466))
+        assertEquals(reply, thread.visiblePost(next, 862, 0, 300, 0, 466))
+        assertEquals(thread.rows.size, thread.rows.map { it.part.key }.distinct().size)
+        assertEquals(16, thread.rows.take(next - 1).sumOf { it.part.nodes.size })
+        for (index in 1 until next) {
+            val key = thread.rows[index - 1].part.key
+            val post = assertNotNull(thread.visiblePost(index, key, 0, 600, 0, 466))
+            assertEquals(article, post)
+            reader.observe(listOf(post), 0, true, start + (index - 1) * 1000L)
+        }
+        val elapsed = (next - 1) * 1000L
+        reader.close(start + elapsed)
+        assertEquals(mapOf(1 to elapsed.toInt()), assertNotNull(Track.popNextSendableBatch()).timingsMs)
+    }
+
+    @Test fun plainTextAndRichGalleriesKeepPostOrder() = runBlocking {
+        val images = first.copy(cookedHtml = "<p>Intro</p><p><img src=\"https://linux.do/uploads/a.jpg\" alt=\"a\">" +
+            "<img src=\"https://linux.do/uploads/b.jpg\" alt=\"b\"></p><p>End</p>")
+        val topic = TopicDetailModel(42, "topic", "category", posts = listOf(images, reply))
+        val plain = topic.prepareThread(false)
+        assertEquals(2, plain.rows.size)
+        assertTrue(plain.rows.first().part.text.contains("Intro"))
+        val rich = topic.prepareThread(true)
+        val parts = rich.rows.filter { it.postIndex == 0 }.map { it.part }
+        assertTrue(parts.size >= 4)
+        assertTrue(parts.first().first && parts.last().last)
+        assertEquals(listOf("https://linux.do/uploads/a.jpg", "https://linux.do/uploads/b.jpg"),
+            parts.first().gallery?.fullUrls)
+        assertTrue(parts.all { it.gallery === parts.first().gallery })
     }
 
     @Test fun newFloorSendsRealDiscourseFormAndAcceptsEmptyResponse() = runBlocking {
@@ -82,7 +126,7 @@ class WatchReadingTest {
         val detail = Repo.fetchTopicDetail(42, trackVisit = true, targetPostNumber = 17)
         assertEquals(2, detail.posts.size)
         assertFalse(Track.hasPendingWork())
-        val visible = assertNotNull(detail.visiblePost(2, 862, 15, 300, -42, 424))
+        val visible = assertNotNull(detail.prepareThread(true).visiblePost(2, 862, 15, 300, -42, 424))
         reader.observe(listOf(visible), 0, false, start)
         reader.close(start + 1_500)
         assertEquals(mapOf(17 to 1_500), assertNotNull(Track.popNextSendableBatch()).timingsMs)

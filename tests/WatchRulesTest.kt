@@ -66,6 +66,16 @@ fun main() {
     expect(remainingIds(stream, stream.toSet(), true).isEmpty())
     expect(remainingIds(stream, (1..10).toSet(), false).isEmpty())
     expect(remainingIds(stream, setOf(2, 4), true).first() == 3)
+    expect(remainingIds(stream, emptySet(), true) == (1..15).toList())
+    expect(remainingIds(stream, setOf(-1), false).isEmpty())
+    val large = object : AbstractList<Int>() {
+        override val size = 100_000
+        override fun get(index: Int): Int {
+            check(index < 16) { "Paging scanned the rest of the stream" }
+            return index + 1
+        }
+    }
+    expect(remainingIds(large, setOf(1), true) == (2..16).toList())
     val first = Entry("a", 1, "Test", "")
     val old = Page(listOf(first), more = true)
     expect(!old.append(old).more)

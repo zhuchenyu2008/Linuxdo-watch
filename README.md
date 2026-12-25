@@ -48,6 +48,7 @@
 ## 代码与构建
 
 - [watch/WatchShell.kt](watch/WatchShell.kt) 实现圆屏导航，调用 LinDo 的 LinuxDoRepository 读取列表、话题和楼层，沿用原客户端的账号和验证逻辑。
+- [watch/WatchThread.kt](watch/WatchThread.kt) 在后台解析正文，把长帖按段落和图片分组，按需排版。楼层跳转、引用和阅读统计仍使用原楼层号。
 - [watch/WatchReading.kt](watch/WatchReading.kt) 将圆屏可见楼层交给 LinDo 的 ScreenTrackEngine，复用按账号保存的队列和请求限流。运行 `python tools/build.py --test-reading` 可在构建手表包时用模拟账号和本地请求拦截验证阅读同步，无需登录论坛。
 - [phone/PhoneShell.kt](phone/PhoneShell.kt) 处理手机登录、扫码和确认。[watch/WatchPairProtocol.kt](watch/WatchPairProtocol.kt) 实现双方共用的单次配对协议。
 - [native-ech](native-ech) 保留上游网络代码和 Cargo.lock。直接模式在选中的 TLS 连接接受 ECH 之后才发送论坛请求。Android 网关绑定物理网络，无有效句柄时终止该路径。
@@ -64,6 +65,8 @@ python tools/verify_watch.py --install --read
 ```
 
 手表包为 `build/LinuxDoWatch-armv7.apk`。已有 32 位网络库时可用 `python tools/build.py` 重编。手机包为 `build/LinuxDoPair-arm64.apk`，使用上游 ARM64 网络库，可独立构建。脚本检查两端的 ABI、签名、打包库一致性和 DEX。最后一条命令会安装手表包、唤醒屏幕并运行测试，只在接入目标手表后使用。该测试要求游客模式，会打开一篇有回复的公开帖子。已登录时请使用 `--launch` 代替 `--read`。应用不需要电脑持续连接。
+
+若想减少首次滚动时的即时编译开销，可以在连接手表后运行 `python tools/verify_watch.py --install --compile`。该命令覆盖安装并让手表系统预编译腕读，需额外等待一段时间并占用部分存储。已安装当前版本时只需加 `--compile`。这两种用法都不会自动打开帖子。
 
 ## Linux-do
 - Linux.do 一个优秀的平台

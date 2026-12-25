@@ -34,7 +34,7 @@ import kotlinx.coroutines.*
 @Composable internal fun WatchShell() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val cm = context.getSystemService(ConnectivityManager::class.java)
+    val cm = remember(context) { context.getSystemService(ConnectivityManager::class.java) }
     val prefs = remember { context.getSharedPreferences("watch_display", Context.MODE_PRIVATE) }
     val check = remember { (context as? MainActivity)?.intent?.action == "dev.linuxdo.watch.READ_LATEST" }
     val s = remember {
@@ -83,9 +83,14 @@ import kotlinx.coroutines.*
     }
     val palette = remember(s.dark) { buildLinDoPalette(s.dark, BrandThemeOption.OFFICIAL_GOLD) }
     val density = LocalDensity.current
+    val primary = if (s.dark) Gold else Blue
+    val colors = remember(s.dark, primary) {
+        if (s.dark) darkColorScheme(primary = primary) else lightColorScheme(primary = primary)
+    }
     CompositionLocalProvider(LocalLinDoDarkTheme provides s.dark, LocalPalette provides palette,
+        LocalLinDoAnimations provides false,
         LocalDensity provides Density(density.density, s.textScale)) {
-        MaterialTheme(colorScheme = if (s.dark) darkColorScheme(primary = Gold) else lightColorScheme(primary = Blue)) {
+        MaterialTheme(colorScheme = colors) {
             val browser = s.web
             if (browser != null || s.panel == Panel.OTHER_LOGIN || s.panel == Panel.COMPOSE) {
                 KeepAwakeDuringInput()
@@ -113,7 +118,7 @@ import kotlinx.coroutines.*
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     LaunchedEffect(list) { focus.requestFocus() }
-    LaunchedEffect(s.detail?.id, main) {
+    if (s.smokeTest) LaunchedEffect(s.detail?.id, main) {
         if (main && s.detail != null) {
             withFrameNanos { }
             withFrameNanos { }
@@ -157,16 +162,20 @@ import kotlinx.coroutines.*
     Box(Modifier.fillMaxSize().background(Background)) {
         if (main) {
             val pull = rememberPullToRefreshState()
+            val pulling by remember(pull) { derivedStateOf { pull.distanceFraction > 0f } }
             val threshold = 42.dp
             Box(Modifier.fillMaxSize().pullToRefresh(isRefreshing = s.refreshing, state = pull,
                 enabled = !s.busy || s.refreshing, threshold = threshold, onRefresh = { s.refresh(true) })) {
                 content()
-                PullToRefreshDefaults.Indicator(state = pull, isRefreshing = s.refreshing,
+                if (pulling || s.refreshing) PullToRefreshDefaults.Indicator(state = pull, isRefreshing = s.refreshing,
                     modifier = Modifier.align(Alignment.TopCenter),
                     containerColor = Surface, color = Accent)
             }
         } else content()
-        if (s.busy && !s.refreshing) LinearProgressIndicator(Modifier.align(Alignment.TopCenter)
+        // The empty reader already has a loading label. Avoid animating a
+        // second indicator throughout startup and while waiting for Wi-Fi.
+        if (s.busy && !s.refreshing && (!main || s.detail != null ||
+                (s.target == null && s.page.rows.isNotEmpty()))) LinearProgressIndicator(Modifier.align(Alignment.TopCenter)
             .padding(top = 10.dp).width(60.dp).height(2.dp), color = Gold)
     }
 }

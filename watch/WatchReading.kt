@@ -12,7 +12,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import do_.linux.lindo.core.connect.ScreenTrackEngine as Track
 import do_.linux.lindo.core.connect.UserPresenceService as Presence
 import do_.linux.lindo.core.model.PostItemModel
-import do_.linux.lindo.core.model.TopicDetailModel
 import do_.linux.lindo.core.network.LinuxDoRepository as Repo
 import do_.linux.lindo.core.network.UserApiKeyAuthManager as Auth
 import kotlinx.coroutines.*
@@ -41,16 +40,14 @@ internal class ReadingAccount(private val owner: String, private val generation:
     }
 }
 
-// The thread has one header. Verify the stable post ID too, since a layout can
-// still describe the old page during a jump, refresh or prepend.
-internal fun TopicDetailModel.visiblePost(index: Int, key: Any, offset: Int, size: Int,
-                                          start: Int, end: Int): PostItemModel? {
-    if (key !is Int || key <= 0 || size <= 0 || end <= start) return null
+internal fun WatchThread.visiblePost(index: Int, key: Any, offset: Int, size: Int,
+                                     start: Int, end: Int): PostItemModel? {
+    if (size <= 0 || end <= start) return null
     val overlap = minOf(offset + size, end) - maxOf(offset, start)
     // Ignore slivers along the curved edge, including for posts taller than the screen.
     if (overlap * 4 < minOf(size, end - start)) return null
-    return posts.getOrNull(index - 1)?.takeIf {
-        it.id == key && (it.topicId == 0 || it.topicId == id) && it.postNumber > 0 &&
+    return postAt(index, key)?.takeIf {
+        it.id > 0 && (it.topicId == 0 || it.topicId == detail.id) && it.postNumber > 0 &&
             !it.isSmallAction && it.cookedHtml.isNotBlank()
     }
 }
@@ -123,13 +120,17 @@ internal class WatchReadingSession(private val account: ReadingAccount, private 
             val session = WatchReadingSession(account, topic)
             try {
                 snapshotFlow {
-                    val detail = s.detail
-                    if (!window.isWindowFocused || !Presence.isForegroundState || detail == null ||
+                    val thread = s.thread ?: return@snapshotFlow null
+                    val detail = thread.detail
+                    if (!window.isWindowFocused || !Presence.isForegroundState ||
                         detail.id != topic || detail.unavailable || detail.loadError != null) return@snapshotFlow null
                     val layout = list.layoutInfo
-                    val posts = layout.visibleItemsInfo.mapNotNull {
-                        detail.visiblePost(it.index, it.key, it.offset, it.size,
-                            layout.viewportStartOffset, layout.viewportEndOffset)
+                    val posts = buildList<PostItemModel> {
+                        for (item in layout.visibleItemsInfo) {
+                            val post = thread.visiblePost(item.index, item.key, item.offset, item.size,
+                                layout.viewportStartOffset, layout.viewportEndOffset) ?: continue
+                            if (lastOrNull()?.id != post.id) add(post)
+                        }
                     }
                     if (posts.isEmpty()) null
                     else Triple(posts, detail.lastReadPostNumber ?: 0, list.isScrollInProgress)

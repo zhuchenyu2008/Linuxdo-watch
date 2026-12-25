@@ -63,6 +63,8 @@ def watch():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--install", action="store_true")
+    parser.add_argument("--compile", action="store_true",
+                        help="Precompile the watch app on this device for smoother first use")
     parser.add_argument("--launch", action="store_true")
     parser.add_argument("--read", action="store_true", help="Also open the first guest discussion with replies")
     args = parser.parse_args()
@@ -72,6 +74,13 @@ def main():
         if not apk.exists():
             raise SystemExit("Build the signed watch APK first")
         print(adb("install", "-r", str(apk), wait=100), flush=True)
+    if args.compile:
+        result = adb("shell", "cmd", "package", "compile", "-m", "speed", "-f", PACKAGE, wait=300)
+        if result != "Success":
+            raise SystemExit(f"Watch app compilation failed: {result[:100]}")
+        print("Watch app precompiled", flush=True)
+    if (args.install or args.compile) and not (args.launch or args.read):
+        return
     if args.launch or args.read:
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
         action = ["-a", "dev.linuxdo.watch.READ_LATEST"] if args.read else []

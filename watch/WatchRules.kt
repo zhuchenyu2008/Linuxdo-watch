@@ -113,7 +113,6 @@ internal fun changedLikes(oldCount: Int, wasLiked: Boolean, isLiked: Boolean): I
 
 internal fun remainingIds(stream: List<Int>, loaded: Set<Int>, after: Boolean): List<Int> {
     val first = stream.indexOfFirst { it in loaded }
-    if (first < 0) return if (after) stream.filterNot(loaded::contains).take(15) else emptyList()
-    return if (after) stream.drop(first + 1).filterNot(loaded::contains).take(15)
-    else stream.take(first).takeLast(15)
+    if (!after) return if (first <= 0) emptyList() else stream.subList(maxOf(first - 15, 0), first).toList()
+    return stream.asSequence().drop(first + 1).filterNot(loaded::contains).take(15).toList()
 }

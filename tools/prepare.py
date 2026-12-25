@@ -113,6 +113,17 @@ def stage(phone=False):
     # Retain LinDo's platform/session bootstrap and replace only its phone UI.
     replace_span(main, "        setContent {\n", "        // Explicit debug-only, app-private import.",
                  "        setContent { WatchShell() }\n\n")
+    # The HTTP, binary and upload bridges already initialize their WebView on
+    # the main thread on first use. Avoid building it before the first frame.
+    replace(main, "            dispatchNetworkRestoreRecycle(coalesceDelayMs = 800L)\n"
+            "        }\n        initPersistentApiWebView()\n",
+            "            dispatchNetworkRestoreRecycle(coalesceDelayMs = 800L)\n        }\n")
+    replace(src / "LinDoApplication.kt", "        recordPreviousProcessExitInfo()\n",
+            '        kotlin.concurrent.thread(name = "ExitInfo") { recordPreviousProcessExitInfo() }\n')
+    # Bound inline image decoding to the watch viewport. The lightbox still
+    # requests the original image.
+    rich = build_dir / "composeApp/src/commonMain/kotlin/do_/linux/lindo/ui/PostRichContent.kt"
+    replace(rich, "(560 * imageDensity).toInt()", "(200 * imageDensity).toInt()")
     # Keep the original WebView, cookies, origin checks, JS dialogs and completion callbacks.
     replace_span(main, "    VerificationModalScaffold(\n        purpose = purpose,",
                  "        topBarAction = if (login && imeVisible)", """    WatchWebScaffold(
