@@ -43,7 +43,8 @@ internal data class Entry(
     val key: String, val topic: Int, val title: String, val meta: String,
     val floor: Int = 1, val notice: Int? = null, val unread: Boolean = false,
     val discussion: Boolean = false, val bookmark: Int? = null, val categoryColor: String = "",
-    val author: String = "", val avatar: String = "", val activity: String = "", val pinned: Boolean = false
+    val author: String = "", val avatar: String = "", val activity: String = "", val pinned: Boolean = false,
+    val primaryGroupName: String? = null
 )
 
 internal data class Page(

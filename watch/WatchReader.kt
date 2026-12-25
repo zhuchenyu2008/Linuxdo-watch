@@ -13,6 +13,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -31,16 +35,54 @@ import do_.linux.lindo.ui.components.LinDoIcons as Icons
 import java.text.SimpleDateFormat
 import java.util.*
 
+private val SquareAvatar = RoundedCornerShape(10)
+
+internal class AvatarFrame(name: String, url: String, primaryGroupName: String?, size: Dp, dark: Boolean) {
+    val square = LinuxDoSiteRules.isSquareAvatar(name, url)
+    val glow = LinuxDoSiteRules.matchAvatarGlowColor(name, primaryGroupName, url)
+    val stroke = if (glow != null && size >= 24.dp) 1.dp else .5.dp
+    val outline = glow?.copy(alpha = .5f) ?:
+        if (dark) Color.White.copy(alpha = .10f) else Color.Black.copy(alpha = .07f)
+}
+
+// Match SmartAvatar's static halo outside the clip. Only highlighted accounts
+// need these five layers, and none of them subscribes to an animation clock.
+private fun Modifier.avatarGlow(glow: Color?, square: Boolean): Modifier {
+    if (glow == null) return this
+    return drawWithCache {
+        val side = size.minDimension
+        val spread = (side * .2f).coerceIn(3.dp.toPx(), 8.dp.toPx()) * .986f
+        val layers = Array(5) { i ->
+            val t = (5 - i) / 5f
+            spread * t to glow.copy(alpha = (.048f + (1f - t) * .068f) * .86f)
+        }
+        onDrawBehind {
+            for ((extra, color) in layers) {
+                if (square) {
+                    drawRoundRect(color, topLeft = Offset(-extra, -extra),
+                        size = Size(size.width + 2 * extra, size.height + 2 * extra),
+                        cornerRadius = CornerRadius(side * .1f + extra))
+                } else drawCircle(color, radius = side * .5f + extra)
+            }
+        }
+    }
+}
+
 // Use the existing CDN and Coil cache, but decode to the measured bounds.
 // Missing thumbnails must not start a profile request while scrolling.
-@Composable private fun ReaderAvatar(name: String, template: String, size: Dp) {
+@Composable private fun ReaderAvatar(name: String, template: String, size: Dp, primaryGroupName: String?) {
     val url = remember(name, template) {
         LinuxDoSiteRules.resolveStaticAvatarUrl(template.ifBlank { Repo.getCachedUserAvatar(name).orEmpty() })
     }
-    val shape = remember(name, url) {
-        if (LinuxDoSiteRules.isSquareAvatar(name, url)) RoundedCornerShape(10) else CircleShape
+    val dark = LocalPalette.current.isDark
+    val frame = remember(name, url, primaryGroupName, size, dark) {
+        val group = primaryGroupName?.takeIf { it.isNotBlank() }
+            ?: Repo.getCachedUserVisualMeta(name)?.primaryGroupName
+        AvatarFrame(name, url, group, size, dark)
     }
-    Box(Modifier.size(size).clip(shape).background(Surface), contentAlignment = Alignment.Center) {
+    val shape = if (frame.square) SquareAvatar else CircleShape
+    Box(Modifier.size(size).avatarGlow(frame.glow, frame.square).border(frame.stroke, frame.outline, shape)
+        .clip(shape).background(Surface), contentAlignment = Alignment.Center) {
         Text(name.take(1), color = Grey, fontSize = 11.sp, maxLines = 1)
         if (url.isNotBlank()) AsyncImage(url, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
     }
@@ -87,7 +129,7 @@ internal fun LazyListScope.feed(s: WatchState) {
             s.open(Destination(row.topic, row.floor.coerceAtLeast(1), row.title))
         }.padding(vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (s.avatars && row.author.isNotBlank()) ReaderAvatar(row.author, row.avatar, 20.dp)
+                if (s.avatars && row.author.isNotBlank()) ReaderAvatar(row.author, row.avatar, 20.dp, row.primaryGroupName)
                 if (row.pinned) Icon(Icons.PinFilled, "置顶", Modifier.size(12.dp), tint = Accent)
                 if (row.unread) Box(Modifier.size(6.dp).background(Blue, RoundedCornerShape(3.dp)))
                 if (row.categoryColor.isNotBlank()) Swatch(row.categoryColor)
@@ -194,7 +236,7 @@ internal fun LazyListScope.thread(s: WatchState) {
 @Composable private fun PostHeader(s: WatchState, p: PostItemModel) {
     Row(Modifier.fillMaxWidth().clickable { s.showPost(p) }.heightIn(min = 40.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (s.avatars) ReaderAvatar(p.username, p.avatarTemplate, 27.dp)
+        if (s.avatars) ReaderAvatar(p.username, p.avatarTemplate, 27.dp, p.primaryGroupName)
         Column(Modifier.weight(1f)) {
             Text(p.username, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Ink,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)

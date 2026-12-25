@@ -38,7 +38,7 @@ private fun TopicSummary.entry(): Entry {
     return Entry("t$id", id, title, meta, unread = unreadPosts > 0 || unseen,
         discussion = !pinned && postsCount > 1, categoryColor = categoryColorHex,
         author = originalPoster.username, avatar = originalPoster.avatarTemplate,
-        activity = lastPostedAt, pinned = pinned)
+        activity = lastPostedAt, pinned = pinned, primaryGroupName = originalPoster.primaryGroupName)
 }
 
 internal suspend fun loadBoard(board: Board, previous: Page?): Page {

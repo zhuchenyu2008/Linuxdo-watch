@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package do_.linux.lindo
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import do_.linux.lindo.core.connect.ScreenTrackEngine as Track
 import do_.linux.lindo.core.connect.UserPresenceService as Presence
 import do_.linux.lindo.core.model.PostItemModel
@@ -29,6 +31,32 @@ class WatchReadingTest {
     @AfterTest fun reset() {
         Presence.setAppForeground(true)
         fixture.reset()
+    }
+
+    @Test fun ordinaryAvatarsHaveAThinThemeAwareOutline() {
+        val dark = AvatarFrame("reader", "", null, 20.dp, true)
+        val light = AvatarFrame("reader", "", "other", 27.dp, false)
+        assertNull(dark.glow)
+        assertNull(light.glow)
+        assertFalse(dark.square)
+        assertEquals(.5.dp, dark.stroke)
+        assertEquals(.5.dp, light.stroke)
+        assertEquals(Color.White.copy(alpha = .1f), dark.outline)
+        assertEquals(Color.Black.copy(alpha = .07f), light.outline)
+    }
+
+    @Test fun avatarGlowUsesSiteRulesAndFollowsThumbnailSize() {
+        val blue = AvatarFrame("neo", "", null, 20.dp, true)
+        assertTrue(blue.square)
+        assertEquals(Color(0xff00aeff), blue.glow)
+        assertEquals(.5.dp, blue.stroke)
+        for (group in listOf("g-merchant", "g-merchant2")) {
+            val gold = AvatarFrame("reader", "", group, 27.dp, false)
+            assertFalse(gold.square)
+            assertEquals(Color(0xfff5bf03), gold.glow)
+            assertEquals(Color(0xfff5bf03).copy(alpha = .5f), gold.outline)
+            assertEquals(1.dp, gold.stroke)
+        }
     }
 
     @Test fun onlyVisibleThreadRowsWithMatchingKeysCount() = runBlocking {
